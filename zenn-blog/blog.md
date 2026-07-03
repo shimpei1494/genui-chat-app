@@ -311,19 +311,52 @@ progress = MetricCard("現在の進捗", "80%", "全10件中8件が完了して�
 
 このようにOpenUI LangをAIが出力してくれれば、あとはAIの仕事ではなく事前定義したプログラムでUIが構築できることがわかります。
 
-## HTML・CSS・JavaScriptを自由に生成する方法も試す
+## HTML・CSS・JavaScriptを自由に生成する方法も試す（オープンエンド型）
+ここまでは、あらかじめ用意したReactコンポーネントをLLMに組み合わせてもらう宣言型のGenerative UIを試しました。次はもう少し自由度を上げて、LLMにHTML・CSS・JavaScriptを生成してもらうオープンエンド型も試してみます。
+:::message
+ここで伝えたいことは、OpenUI自体は宣言型をメインに扱うライブラリという立ち位置なのかと思っていますが、オープンエンド型も全然いけますよ！ってことですね
+:::
 
-<!--
-定義済みコンポーネント方式とは別のアプローチとして説明する。
+### 実装と仕組み
 
-- GeneratedViewのようなコンポーネントを一つだけOpenUIへ登録する
-- LLMには、その中へ渡すHTML・CSS・JavaScriptを生成してもらう
-- 生成された内容をiframeのsrcDocで表示する
-- 定義していない見た目や、Canvasを使った表現、簡単な操作UIも作れる
+今回作ったのは、`GeneratedView` というコンポーネントです。受け取るpropsは、生成されたHTML文字列、表示する高さ、タイトルの3つだけにしました。
 
-「OpenUIが任意のHTMLを直接描画する」というより、OpenUIを生成内容の
-受け渡しに利用し、実際の自由なUIはiframeで描画した、と整理して書く。
--->
+```tsx
+const generatedViewProps = z.object({
+  html: z.string(),
+  height: z.number().min(240).max(900).optional(),
+  title: z.string().optional(),
+});
+
+export const GeneratedView = defineComponent({
+  name: "GeneratedView",
+  description:
+    "Renders a one-off, self-contained HTML/CSS/JS fragment inside an isolated sandbox.",
+  props: generatedViewProps,
+  component: GeneratedViewRenderer,
+});
+```
+
+`GeneratedViewRenderer` では、受け取ったHTML文字列をiframeの `srcDoc` に渡して表示します。
+
+```tsx
+function GeneratedViewRenderer({ props }) {
+  const sandboxDocument = createSandboxDocument(props.html);
+
+  return (
+    <iframe
+      height={props.height ?? 560}
+      sandbox="allow-scripts"
+      srcDoc={sandboxDocument}
+      title={props.title ?? "AI generated interface"}
+    />
+  );
+}
+```
+
+ここで少し大事なのは、**OpenUIが任意のHTMLを直接画面に描画しているわけではない**という点です。OpenUIはLLMが出力した `GeneratedView(...)` を解釈してReactコンポーネントにつなぎ、実際にHTML・CSS・JavaScriptを表示しているのは、その中に実装したiframeです。
+
+処理の流れは次のようになります。
 
 ```text
 LLM
@@ -332,56 +365,134 @@ LLM
   → GeneratedView内のiframeへsrcDocとして渡す
 ```
 
-## iframeで表示するときに考えたこと
+今回は仕組みを単純に確認したかったため、ライブラリに登録するコンポーネントも `GeneratedView` だけにしました。
 
-<!--
-実装中に分かったことや注意点を書く。
+```tsx
+export const generatedViewLibrary = createLibrary({
+  root: "GeneratedView",
+  components: [GeneratedView],
+});
+```
 
-- sandbox属性で、生成されたコードを親画面から分離する
-- CSPで、通信先や読み込めるリソースを制限する
-- allow-same-originを安易に追加しない
-- 生成中に不完全なsrcDocを何度も渡すと、iframeが再読み込みされ続けることがある
-- 今回はストリーミング完了後にiframeをマウントするようにした
-- 自由度が高い一方で、CPU負荷、外部遷移、フィッシング風UIなど別のリスクも残る
+プロンプトでは、回答全体を1つの `GeneratedView` として出力すること、HTML内にインラインのCSSと必要に応じてJavaScriptを含めること、外部URLや通信機能を使わないことなどを指定しています。要点だけ抜き出すと以下のようになります。
 
-セキュリティについては「完全に安全」と断言せず、今回の実装範囲と
-本番利用で追加検討すべきことを分けて書く。
--->
+```tsx
+const generatedViewPromptOptions = {
+  additionalRules: [
+    "The first and only statement must be root = GeneratedView(html, height, title).",
+    "The html argument must be one self-contained HTML body fragment with inline <style> and optional inline <script> tags.",
+    "Do not use external URLs, fetch, forms, storage, or navigation.",
+    "Use JavaScript only when interaction materially improves the answer.",
+  ],
+};
+```
 
-## 2つの出力方法を比べて感じたこと
+LLMからは、イメージとして次のようなOpenUI Langが返ってきます。実際の `html` にはCSSやJavaScriptも含まれるのでかなり長い1行になりますが、構造自体はシンプルです。
 
-<!--
-表や箇条書きを使い、用途の違いを整理する。
+```text
+root = GeneratedView("<style>...</style><main>...</main><script>...</script>", 460, "惑星の公転")
+```
 
-比較する観点:
-- UIの自由度
-- デザインの一貫性
-- ストリーミング表示
-- 実装や保守のしやすさ
-- セキュリティ
-- 向いている用途
--->
+この方法なら、事前にカードやグラフのコンポーネントを定義していなくても、質問に合わせたレイアウトをその場で作れます。実際に試したところ、HTMLとCSSによるカード表示だけでなく、JavaScriptで動くカウンターや、Canvasで惑星を動かして再生・一時停止できるUIも表示できました。
 
-| 観点 | 定義済みコンポーネント | iframeによる自由生成 |
-| --- | --- | --- |
-| UIの自由度 | <!-- 追記 --> | <!-- 追記 --> |
-| デザインの管理 | <!-- 追記 --> | <!-- 追記 --> |
-| ストリーミング | <!-- 追記 --> | <!-- 追記 --> |
-| 安全性 | <!-- 追記 --> | <!-- 追記 --> |
-| 向いている用途 | <!-- 追記 --> | <!-- 追記 --> |
+:::message
+http://localhost:3000/generated で試すことはできますが、回答生成までに時間がかかる上、次のギャラリー画面で挙動はほぼ説明できるので、質問→回答の挙動動画は割愛します。
+:::
 
-## OpenUIとMCP Appsの違い
+### ギャラリー画面
 
-<!--
-必要であれば補足として書く。
+こちらにも http://localhost:3000/generated/gallery という確認用ページを作り、静的なHTML、インラインCSS、JavaScriptによる操作、Canvasアニメーションを固定データで確認できるようにしました。下にギャラリーページの動画を貼っておきますが、HTML、CSS、JSでできることをiframeで表示しているだけなので、しっかり確認する必要はないと思います。
 
-- OpenUIは、LLMの出力からアプリ内のUIを組み立てるための仕組み
-- MCP Appsは、MCPサーバーが提供する外部UIをホスト側で表示し、連携する仕組み
-- MCP AppsのUIをこのアプリで表示すること自体に、OpenUIは必須ではない
-- 両者を同じチャットアプリ内で使い分けることはできる
--->
+![open-endedギャラリー](./open-ended-gallery.gif)
 
-## 【超簡単】重要単語まとめ
+### iframeで表示するときに考えたこと
+
+LLMが生成したJavaScriptをそのまま実行するため、通常のReactコンポーネントを表示する場合よりも安全性に注意が必要です。また、iframeとストリーミングを組み合わせるうえで、実装中につまずいた点もありました。この記事の本筋からは少し外れるため、今回行った対策を以下に折りたたんでおきます。
+
+:::details iframeの実装と安全性について
+今回のiframeには `sandbox="allow-scripts"` を設定しました。JavaScriptの実行だけを許可し、`allow-same-origin` は付けていません。これにより、生成された画面を親アプリとは異なる不透明なオリジンとして扱い、親画面のDOM、Cookie、ストレージなどへ直接アクセスできないようにしています。
+
+さらにiframe内のHTMLへCSP（Content Security Policy）を追加し、外部への通信、フォーム送信、別のiframeや外部リソースの読み込みなどを制限しました。CSSとJavaScriptはインラインのみ許可しています。
+
+```text
+default-src 'none';
+connect-src 'none';
+form-action 'none';
+frame-src 'none';
+object-src 'none';
+script-src 'unsafe-inline';
+style-src 'unsafe-inline';
+img-src data: blob:;
+```
+
+もう1つつまずいたのがストリーミングです。生成途中の不完全な `srcDoc` をiframeへ渡し続けると、iframeが何度も再読み込みされ、最終的なHTMLがpropsに入っているのに画面が真っ白になることがありました。
+
+そこで今回は、OpenUI Langのストリーミング中は「UIを生成しています…」という表示にしてiframeを作らず、生成完了後に完成したHTMLで一度だけiframeをマウントしています。そのため、定義済みコンポーネントのようにUIが少しずつ組み上がる表示にはしていません。
+
+ただし、これらを設定すれば完全に安全になるわけではありません。重いJavaScriptによるCPU・メモリ消費、外部ページへの遷移、ユーザーをだますような画面などのリスクは残ります。今回はローカルで仕組みを確認するための実装であり、本番環境で利用する場合は、生成内容の検査、実行時間やサイズの制限、Permission Policy、別オリジンでの配信など、用途に応じた追加対策が必要です。
+:::
+
+### 画面の一部分だけをオープンエンド型にすることもできる
+
+今回は理解しやすさを優先して、回答全体を `GeneratedView` にする専用ページを作りました。そのため、実装したもの自体は宣言型とOpen-Ended型を組み合わせてはいません。
+
+ただ、OpenUIのコンポーネントとして見ると、`GeneratedView` も先ほど作った `InfoCard` や `MetricCard` と同じ1つの部品です。たとえば同じライブラリへ `GeneratedView` を登録し、`ResponseLayout` の子として `GeneratedView.ref` も許可すれば、通常の文章やカードは定義済みコンポーネントで表示し、質問に応じた図や操作UIだけをiframeで生成する、といった構成にもできます。
+
+```tsx
+children: z.array(
+  z.union([
+    TextBlock.ref,
+    InfoCard.ref,
+    MetricCard.ref,
+    GeneratedView.ref,
+  ]),
+)
+```
+
+すべてを自由生成にするのではなく、基本部分はデザインを管理しやすい宣言型にして、既存コンポーネントでは表現しづらい部分だけOpen-Ended型にする、という使い分けも考えられます。自由度と制御のバランスを取りやすく、実際のアプリではこのような部分利用の方が扱いやすい場面も多そうです。
+
+### オープンエンド型のデメリット
+オープンエンド型のデメリットと感じたところも簡単にですが、書いておきます。
+- プロンプトで指示は与えられるがAIどんなUIを出してくるかは制御が効きづらい
+- 宣言型と比べて、HTML,CSS,JSを出力するため、outputトークンが増え、コスト増や生成完了までの時間増加につながる（実際、生成完了までかなり遅く感じました）
+- iframe内で実行されるコードの安全性については注意が必要
+
+前述した内容もあり、わかりづらい内容でもないと思うので、説明は特になしです。
+
+## 実は、すべて同じチャットAPIを使っている
+
+ここまで、クイックスタートのデフォルト画面、独自コンポーネントを使う画面、HTML・CSS・JavaScriptを自由に生成する画面の3種類を作りました。
+
+見た目や出力内容はかなり異なりますが、実はすべて同じ `/api/chat` を使っています。
+
+```tsx
+const { messages, systemPrompt } = await req.json();
+
+const response = await client.chat.completions.create({
+  model: "gpt-5.2",
+  messages: [
+    { role: "system", content: systemPrompt },
+    ...messages,
+  ],
+  stream: true,
+});
+```
+
+このAPIが行っているのは、画面側から受け取ったシステムプロンプトと会話履歴をLLMへ渡し、返ってきたテキストをストリーミングすることです。API自体は、どのReactコンポーネントを使うのかや、iframeで表示するのかを知りません。
+
+画面ごとに変えているのは、主に以下の2つです。
+
+- LLMへ渡すシステムプロンプト
+- LLMの出力を解釈・描画するコンポーネントライブラリ
+
+デフォルト画面ではOpenUI組み込みのコンポーネント、`/custom` では独自に作ったカード、`/generated` では `GeneratedView` を使っています。
+
+LLMが行っているのは、それぞれのプロンプトに従ったOpenUI Langをテキストとして出力するところまでです。その後、OpenUIのパーサーとRendererが出力を解釈し、指定したReactコンポーネントで画面を作ります。`GeneratedView` の場合は、さらにその中のiframeへHTML・CSS・JavaScriptを渡しています。
+
+つまり、同じLLMとAPIを使っていても、**LLMへどのような出力を求めるか**と、**受け取った出力をどのコンポーネントで描画するか**を変えることで、まったく異なるGenerative UIを実現できます。
+
+## ここまでの要点おさらい
+長々と書いてしまったので、ここまでの特に重要な部分だけ整理します！
 ### Generative UIって？
 - AIがどのようなUIを出力するかも考えて出力してくれるから、表現や自由さ・UXの幅が広がった。
 - 実現方法や実現ライブラリも色々あって、UIの自由さをどう制御したいかによって、アプローチも異なる
@@ -400,6 +511,17 @@ LLM
 - 定義済みコンポーネントは、品質を管理しながらAIにUIを選ばせたい場合に便利
 - iframe方式ではさらに自由な表現も可能だが、安全性とのトレードオフがある
 - 次に試したいこと
+-->
+
+## OpenUIとMCP Appsの違い
+
+<!--
+必要であれば補足として書く。
+
+- OpenUIは、LLMの出力からアプリ内のUIを組み立てるための仕組み
+- MCP Appsは、MCPサーバーが提供する外部UIをホスト側で表示し、連携する仕組み
+- MCP AppsのUIをこのアプリで表示すること自体に、OpenUIは必須ではない
+- 両者を同じチャットアプリ内で使い分けることはできる
 -->
 
 ## 参考リンク
