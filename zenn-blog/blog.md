@@ -513,16 +513,28 @@ Generative UIって最初は難しそうと思っていましたが、試すこ�
 実際のアプリに組み込む際には、用途によって理想のUIを出力するために、プロンプトやコンポーネント設計の工夫はいると思いますし、たぶんまだまだ奥が深いんだろうなとも感じています。
 この記事がGenerative UIやOpenUIのイメージを掴むために役立ってくれれば幸いですし、自分もまだまだ勉強中なので何か間違っている部分があればご指摘いただけると助かります！
 
-## OpenUIとMCP Appsの違い
+## （補足）OpenUIとMCP Apps・AG-UIの違い
 
-<!--
-必要であれば補足として書く。
+Generative UIについて調べていると、OpenUIと一緒に「MCP Apps」や「AG-UI」という単語もよく出てきます。名前が並んでいると競合する技術のように見えますが、[OpenUIのレポート](https://www.openui.com/blog/state-of-generative-ui-report)では、次の2つは別の軸として整理されています。
 
-- OpenUIは、LLMの出力からアプリ内のUIを組み立てるための仕組み
-- MCP Appsは、MCPサーバーが提供する外部UIをホスト側で表示し、連携する仕組み
-- MCP AppsのUIをこのアプリで表示すること自体に、OpenUIは必須ではない
-- 両者を同じチャットアプリ内で使い分けることはできる
--->
+- **生成（Generation）**：AIが何を出力し、どのようにUIを組み立てるか
+- **転送（Transport）**：エージェントと画面を、どこでどのようにつなぐか
+
+すごく簡単に整理すると以下のようになります。
+
+| 技術 | 主な役割 |
+| --- | --- |
+| OpenUI | AIがOpenUI Langを出力し、用意したコンポーネントからUIを組み立てる |
+| [AG-UI](https://docs.ag-ui.com/introduction) | エージェントと、自分たちが管理するフロントエンドをイベントで双方向につなぐ |
+| [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) | MCPサーバーが提供するUIを、Claudeなどの外部ホスト内で表示・連携する |
+
+AG-UIは、テキスト、ツール呼び出し、状態の変化などをイベントとしてストリーミングし、エージェントと自分たちのアプリをつなぐためのプロトコルです。
+
+一方のMCP Appsは、MCPサーバーが `ui://` リソースとしてHTML・CSS・JavaScriptを提供し、対応するホストがsandbox化されたiframeで表示します。主に、自分たちが画面全体を管理できないClaudeやVS Code Copilotなどのホスト内へUIを届けたい場合に使います。そのため、単なる通信方法というより、UIの受け渡し・表示・ホストとの連携方法まで含んだ仕組みです。
+
+つまり、OpenUIは主に「どのような形式でUIを生成するか」、AG-UIとMCP Appsは主に「生成した情報やUIをどこへ、どのように届けるか」を考えるものです。役割が異なるため、一旦切り離して考えて問題ありませんし、必要に応じて組み合わせることもできます。
+
+なお、今回作ったデモでは、フロントエンドとバックエンド間の通信にAG-UIプロトコルやMCP Appsは採用していません。同じアプリ内の `/api/chat` からOpenAIのレスポンスを直接ストリーミングし、OpenAI用のアダプターでOpenUI内部のイベント形式へ変換しています。OpenUIのライブラリ内部ではAG-UIのメッセージやイベントの型も利用されていますが、このデモを試すためにAG-UIを別途実装・理解する必要はありません。
 
 ## 参考リンク
 
@@ -532,4 +544,8 @@ Generative UIって最初は難しそうと思っていましたが、試すこ�
 - [OpenUI Quickstart](https://www.openui.com/docs/openui-lang/quickstart)
 - [State of Generative UI Report](https://www.openui.com/blog/state-of-generative-ui-report)
 - [MCP Apps Overview](https://modelcontextprotocol.io/extensions/apps/overview)
+- [AG-UI Overview](https://docs.ag-ui.com/introduction)
 - [AIエージェントがUIを生成する「Generative UI」を広く浅く理解したい](https://speakerdeck.com/kmiya84377/aiezientogauiwosheng-cheng-suru-generative-ui-woguang-kuqian-kuli-jie-sitai)
+- [Generative UI のためのフレームワーク OpenUI](https://azukiazusa.dev/blog/openui-framework-for-generative-ui/)
+- [Generative UIにJSONは最適なのか？ OpenUIという選択肢](https://zenn.dev/sc30gsw/articles/d7320f1247b785)
+- [Generative UI を支える3つのプロトコル - A2UI・AG-UI・MCP Apps の設計思想と使い分け](https://zenn.dev/tsuboi/articles/a52773ee9c3dfb)
