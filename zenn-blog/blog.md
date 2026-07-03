@@ -1,0 +1,413 @@
+---
+title: "OpenUIを使ってGenerative UIを試してみた"
+emoji: "🧩"
+type: "tech"
+topics: ["openui", "generativeui", "nextjs", "react", "ai"]
+published: false
+---
+
+## はじめに
+Generative UIって何なのか理解しようと思うと、いろんな新しい単語があったりして難しそうに感じると思います。自分も難しいと感じた一人なので、Generative UIを実現するためのライブラリの1つであるOpenUIを試しつつ、解説する単語を絞って、Generative UIのイメージを掴んでもらえるような記事にしていきたいと思います。OpenUI自体はクイックスタートなど簡単に試すことができたり、面白いという感じる部分があったので、そのあたりも共有していこうと思います。
+
+## まず、Generative UIがないAIからの回答表示
+Generative UIがない場合、マークダウン形式で出力したものにスタイルをつけることは可能です。
+下の画像はVSCodeのmdプレビューですが、こんな感じで、mdテキストを視覚的に見やすくすることはできます。
+![通常のマークダウンプレビュー](./normal-md-preview.jpg)
+*左：mdコード / 右：mdのプレビュー*
+
+アプリでマークダウンをプレビューのような見た目で表示するためのライブラリも色々存在し、マークダウンを機械的にどう変換するかなどのロジックを組み込めば、AIからのマークダウン回答を比較的にリッチに見せることはできます。
+ただ、その自由さには限界があり、「より自由でわかりやすい見た目で表示してほしい」や「出力されたUIをユーザーが画面操作できるようにしたい」みたいな場合にはGenerative UIで出力できると、これまでできなかったこともできるようになります。
+
+## Generative UIとは
+Generative UIとはすごく簡単に言うと、AIがどのようなUIにするかまで考えて出力してくれるって感じです。上で紹介したマークダウンで見た目をリッチにするというのは、あくまでAIは回答に必要な情報をマークダウンで返して、リッチにしているのは機械的なルールで変換する感じでした。
+とはいえ、マークダウンをリッチに見せる場合も一部似たようなことをやっている部分もあって、正直わかりづらい人もいると思うので、下図のような見た目が実現できるのがGenerative UIと思ってもらえれば良いです。
+![ClaudeのGenerative UI例](./claude-generativeui-demo.gif)
+
+これはClaude Desktopの回答ですが、地図が表示されて、その地図を画面操作できているのがわかると思います。（できないとは言いませんが、）マークダウンでこれを表現するのは難しいとわかると思います。
+
+## Generative UIの生成方法の種類
+:::message
+余計な単語を増やすと混乱するかもしれませんが、触れておいた方が説明がしやすいので、すごく簡単に紹介します。
+:::
+
+Generative UIは大きく以下の３種類の手法で生成されます。
+
+| 種類 | 自由度 |
+| --- | --- |
+| Static（静的型） | 少ない |
+| Declarative（宣言型） | 中間 |
+| Open-Ended（オープンエンド型） | 大きい |
+
+手法によって生成されるUIの自由度が異なります。自由なのが良いかというと、そうでもなくて、AIが自由にUIを作れた場合、全体のデザインとは沿わないUIが出力されたり、使いづらいUIになることもあると思います。なので、適切な制御を入れることも重要ということです。
+:::message
+3つの種類について、これからイメージ画像を使って説明しますが、あくまでイメージを掴むものと捉えてください。
+:::
+
+### Static（静的型）
+静的型は事前定義したコンポーネントをAIエージェントが選択する感じです。
+イメージとしては下図のように、馬と鳥が使えるからユーザー的にわかりやすくなるためにはどっちを使おうってAIが考えてくれる感じです。
+![static例](./static-example.jpg)
+
+### Declarative（宣言型）
+宣言型は、宣言的にUIのパーツや制約などを定義しておき、それをAIエージェントが理解して組み立ててくれるようなイメージです。静的型より自由にUIを作ることができ、かつ用意したパーツを利用するので、想定外の逸脱をすることはない、いわばバランス型です。
+イメージとしては、下図のように馬と鳥の身体がパーツに分解されており、それを組み合わせれば、ペガサスっぽい画像を作ることはでき、用意した「イラストや」のデザインも逸脱することのない出力になっています。
+![declarative例](./declaretive-example.jpg)
+
+### Open-Ended（オープンエンド型）
+オープンエンド型は、フロントエンドのパーツも用意せず、AIに完全に自由にUIを作らせるって感じです。基本的にはhtml, css, jsをAIに出力させ、それをiframe内で表示します。
+イメージとしては、自由に作れるから下図のようにかっこいいペガサスを出すこともできる、けど周囲のデザインが「イラストや」の場合は、浮いちゃうなって感じです。
+![open-ended例](./open-ended-example.jpg)
+
+:::message
+では、Generative UIを実現するためのライブラリの1つであるOpenUIについて見ていきましょう。
+:::
+
+## OpenUIの説明
+### OpenUIとは
+https://www.openui.com/docs/openui-lang
+OpenUI LangというLLMがUIを生成するために特別に設計された言語を使って、Generative UIを実現することができるライブラリです。
+Generative UIを実現するためにはJSONなども使われますが、JSONよりも最大67%トークン効率に優れているようで、効率が良いということはその分生成までのスピードが早かったり、コストを抑えられたりします。
+上記のOpenUIのホームページから、どんなUIを実現できるのかを試すチャットも提供されていて、それを試してみると凄くイメージが湧くと思います。
+
+### OpenUIの処理フロー
+主にユーザーが用意するものは以下2つになります。
+- AIが出力するためのパーツをコンポーネントとして定義
+- そのコンポーネントをOpenUI Lang形式で出力できるようなプロンプトをを用意
+
+プロンプトはコンポーネントから自動生成することもできるので、実質コンポーネントだけでいいとも言えます。
+プロンプトを基にLLMがOpenUI Lang形式でテキストを出力し、パーサーがテキストを解釈し、Rendererでreactコンポーネントに対応づけ画面に描画します。
+途中の処理で何が起こっているのかあまりわからなくてもコンポーネント揃えればそれっぽい感じで動作することは可能ですし、それぞれのパーツをコードを書いてカスタマイズすることも可能です。
+
+```mermaid
+flowchart LR
+    A[コンポーネント定義] -->|library.prompt| B[システムプロンプト生成]
+    B --> C[LLM]
+    C -->|"OpenUI Lang形式"| D[パーサー]
+    D --> E[Renderer]
+    E --> F[UIを段階的に表示]
+```
+
+### Skills、MCPサーバー
+https://www.openui.com/docs/mcp#install-via-the-skills-cli-recommended
+当然開発がしやすいようにSkillsやMCPサーバーも用意されています（詳しくは上記リンクを参照してください）。
+MCPサーバーはcontext 7を使ってドキュメントを確認するやり方が書かれています。
+Skillsは以下のようなコマンドで導入でき、自分はこのSkillsだけ入れて開発してみましたが、便利でした。
+```
+npx skills add thesysdev/openui --skill openui
+```
+
+### クイックスタート
+https://www.openui.com/docs/openui-lang/quickstart
+公式ドキュメントにクイックスタートもあり、手順通りnpxコマンドでNext.jsアプリを作成できます。OpenAIのAPIキーを追加して、npm run devで起動すれば簡単にローカルでOpenUIの挙動を確認できるので、非常に簡単でよかったです。
+クイックスタートで生成されたアプリを起動すると、最初からチャット画面が用意されています。
+`@openuidev/react-ui` には `FullScreen`・`BottomTray`・`Copilot` といったレイアウトのバリエーションも含まれており、用途に合わせて使い分けることができます。
+
+すぐに動くものが確認できる状態から始められるので、カスタムコンポーネントを作ったりいくつか拡張しつつ試したリポジトリが以下になります（クイックスタート同様npm run devで簡単に動作できるはずです）。
+https://github.com/shimpei1494/genui-chat-app
+
+:::message
+こちらのリポジトリで試したことを簡単に紹介していきます。
+:::
+
+## クイックスタートのデフォルト挙動確認
+まずは何もコード変更してないデフォルトの状態でどんなUIが出てくるのかを確認してみます。
+http://localhost:3000 にアクセスして、質問を投げると下の動画のようにストリーミングでUIが作られます。質問を変えれば色々なUIが出てくることが確認できると思います。
+
+![デフォルトのクイックスタートの状態を試す](./default-openui-quickstart.gif)
+
+
+クイックスタートで生成されるアプリは、`@openuidev/react-ui/genui-lib` から提供される **`openuiLibrary`** が最初から組み込まれています。
+ただし、どのコンポーネントが含まれているかはコードを読むだけでは少しわかりづらく、`page.tsx` を見ても `componentLibrary={openuiLibrary}` と渡されているだけです。
+
+実際に含まれているコンポーネントは以下のコマンドで確認できます。
+
+```bash
+node --input-type=module <<'EOF'
+import { openuiLibrary } from '@openuidev/react-ui/genui-lib';
+console.log(Object.keys(openuiLibrary.components).join('\n'));
+EOF
+```
+
+全部で **55コンポーネント**が用意されており、カテゴリ別に整理すると以下のようになっています。
+
+| カテゴリ | 主なコンポーネント |
+| --- | --- |
+| コンテンツ | `TextContent` `MarkDownRenderer` `Callout` `CodeBlock` `Table` |
+| 画像 | `Image` `ImageBlock` `ImageGallery` |
+| チャート | `BarChart` `LineChart` `AreaChart` `PieChart` `RadarChart` など |
+| フォーム | `Form` `Input` `Select` `DatePicker` `Slider` `CheckBoxGroup` など |
+| レイアウト | `Stack` `Card` `Tabs` `Accordion` `Steps` `Carousel` `Modal` |
+| タグ | `TagBlock` `Tag` |
+
+チャートやフォームまで揃っているため、かなり多様なUIをコード無しで生成してもらえます。
+
+### LLMへ渡されるシステムプロンプトを確認する
+
+LLMには `openuiLibrary.prompt()` で生成したシステムプロンプトが渡されており、各コンポーネントの引数・型・説明が含まれています。内容は以下のコマンドで確認できます。
+
+```bash
+npx openui generate src/library.ts --out src/generated/system-prompt.txt
+```
+
+生成された `src/generated/system-prompt.txt` を開くと、LLMがどのような指示のもとでUIを出力しているかを確認できます。`npm run dev` 実行時にも自動で再生成される設定になっています。
+
+:::message
+とても簡単にGenerative UIを試すことができて面白いですが、組み込みのUIコンポーネントやプロンプトを使っていて理解しづらい部分もあるため、カスタムコンポーネントを定義して、よりOpenUIのイメージを掴んでいきましょう。
+コードが増えてわかりづらいかもしれないので、ざっくり雰囲気で読み進めてもらえれば大丈夫です！
+:::
+
+
+## カスタムコンポーネントを追加してみる
+
+デフォルトのコンポーネントは残したまま、比較用に `/custom` という別ページを作り、以下の4つだけを使う小さなコンポーネントライブラリを用意しました。
+
+| コンポーネント | 用途 |
+| --- | --- |
+| `TextBlock` | 回答の導入や補足となる短い文章 |
+| `InfoCard` | おすすめやアイデアを、タイトル・説明・タグ付きで表示 |
+| `MetricCard` | 完了率などの重要な数値を強調して表示 |
+| `ResponseLayout` | 上記のコンポーネントを縦に並べるルートレイアウト |
+
+### コンポーネントを定義する
+
+コンポーネントは `defineComponent` を使って定義します。たとえば `InfoCard` の定義は、要点だけ抜き出すと以下のようになっています。
+
+```tsx
+const InfoCard = defineComponent({
+  name: "InfoCard",
+  description:
+    "Highlights one recommendation or idea with a title, explanation, and optional tags.",
+  props: z.object({
+    title: z.string(),
+    description: z.string(),
+    eyebrow: z.string().optional(),
+    tags: z.array(z.string()).optional(),
+  }),
+  component: ({ props }) => (
+    <article className="rounded-2xl border bg-white p-5 shadow-sm">
+      {props.eyebrow && <p>{props.eyebrow}</p>}
+      <h3>{props.title}</h3>
+      <p>{props.description}</p>
+      {props.tags?.map((tag) => <span key={tag}>{tag}</span>)}
+    </article>
+  ),
+});
+```
+
+1つの定義の中に、主に次の3つを書きます。
+
+- `description`：どのような場面で使うコンポーネントなのか
+- `props`：LLMが指定できる値とその型
+- `component`：実際にブラウザへ表示するReactコンポーネント
+
+`props` はZodで定義します。コンポーネントによって異なりますが、上の例では `title` と `description` は必須、`eyebrow` と `tags` は任意です。つまり、LLMに見た目をすべて自由に書かせるのではなく、**こちらで用意した見た目に対して、LLMが内容と組み合わせ方を決める**形になります。
+
+さらに、子コンポーネントを受け取る `ResponseLayout` も定義しました。
+
+```tsx
+const ResponseLayout = defineComponent({
+  name: "ResponseLayout",
+  props: z.object({
+    children: z.array(
+      z.union([TextBlock.ref, InfoCard.ref, MetricCard.ref]),
+    ),
+  }),
+  component: ({ props, renderNode }) => (
+    <section className="flex flex-col gap-3">
+      {renderNode(props.children)}
+    </section>
+  ),
+});
+```
+
+`.ref` を使うことで、`ResponseLayout` の子には今回用意した3種類のコンポーネントを配置できる、と定義しています。最後にそれぞれをライブラリへ登録します。
+
+```tsx
+export const customLibrary = createLibrary({
+  root: "ResponseLayout",
+  components: [ResponseLayout, TextBlock, InfoCard, MetricCard],
+  componentGroups: [
+    {
+      name: "Layout",
+      components: ["ResponseLayout"],
+      notes: ["Always use ResponseLayout as the root component."],
+    },
+    {
+      name: "Content",
+      components: ["TextBlock", "InfoCard", "MetricCard"],
+      notes: ["Use MetricCard only when a meaningful numeric value is present."],
+    },
+  ],
+});
+```
+
+`root` も指定しているため、生成される回答は必ず `ResponseLayout` から始まります。`componentGroups` ではコンポーネントを役割ごとにまとめ、使い方の注意も加えています。コンポーネントの種類をあえて少なくすることで、OpenUI LangとReactコンポーネントの対応も追いやすくなりました。
+
+### プロンプトはどのように設定したか
+
+今回はコンポーネントを定義するだけでなく、回答全体の方針、追加ルール、出力例も設定しました。
+
+```tsx
+export const customPromptOptions = {
+  preamble:
+    "You are a helpful assistant that answers with a small, clear interface using the available components.",
+  additionalRules: [
+    "Reply in the same language as the user.",
+    "Prefer one short TextBlock followed by only the cards that improve the answer.",
+    "Do not use MetricCard unless the answer contains a meaningful numeric value.",
+  ],
+  examples: [
+    `root = ResponseLayout([intro, card])
+intro = TextBlock("目的に合わせて、次の案を検討できます。")
+card = InfoCard("小さく始める", "最小構成で試します。", "おすすめ", ["低リスク"])`,
+  ],
+} satisfies PromptOptions;
+
+const systemPrompt = customLibrary.prompt(customPromptOptions);
+```
+
+`customLibrary.prompt()` は、登録したコンポーネントの名前・説明・propsなどを元に、OpenUI Langを出力させるためのシステムプロンプトを生成します。そのため、各コンポーネントの使い方をすべて手書きする必要はありません。
+
+一方で、「ユーザーと同じ言語で回答する」「意味のある数値がない場合は `MetricCard` を使わない」といったアプリ固有の判断は `additionalRules` に追加しました。`examples` には期待するOpenUI Langの例を入れています。
+
+生成した `systemPrompt` は、通常の会話履歴と一緒に `/api/chat` へ渡しています。つまり `customPromptOptions` はCLIが生成した回答を保存する場所ではなく、**LLMにどのようなOpenUI Langを出力してほしいかを補足する設定**です。
+
+### カスタムコンポーネントで回答生成した結果
+用意したカスタムコンポーネントとプロンプトで下の動画のように回答生成することが確認できました（ローカル起動して、http://localhost:3000/custom で確認可能）。
+
+![Customコンポーネント例1](./custom-example1.gif)
+![Customコンポーネント例2](./custom-example2.gif)
+
+
+### コンポーネントギャラリーを作る
+とりあえずいい感じにUI出すことはできましたが、実際どんなUIのバリエーションがあるのかよくわからないと思うので、AIを使わずにUIを画面で確認できるギャラリーページも作成しました（http://localhost:3000/custom/gallery ）。
+
+![Customコンポーネントギャラリー](./custom-gallery.gif)
+
+主に、使われるコンポーネントが違う場合、propsの値が異なる場合、複数のコンポーネントを組み合わせる場合のUIを確認することができます。
+「OpenUI Langを表示」の折りたたみを開くことで、OpenUI Langとその描画結果を並べて確認できるようになっています。
+
+もう少しだけ補足で説明すると、例えば以下のOpenUI Langを用意します。
+
+```text
+root = ResponseLayout([intro, recommendation, progress])
+intro = TextBlock("現在の進捗と、次に取り組む内容をまとめました。")
+recommendation = InfoCard("残りのタスクを優先する", "影響の大きいタスクから順に確認します。", "次のアクション", ["優先順位", "期限重視"])
+progress = MetricCard("現在の進捗", "80%", "全10件中8件が完了しています。", "emerald")
+```
+
+これをチャットAPIへ送るのではなく、`Renderer` に直接渡します。
+
+```tsx
+<Renderer
+  library={customLibrary}
+  response={fixture.source}
+  isStreaming={false}
+/>
+```
+
+すると、`ResponseLayout` の中に文章、提案カード、数値カードが順番に描画されます。OpenUI Langの `InfoCard(...)` がReactの `InfoCard` に対応し、引数がZodで定義した順番でpropsへ渡されることも確認できます。
+![CustomコンポーネントCombined](./custom-combined-example.png)
+
+このようにOpenUI LangをAIが出力してくれれば、あとはAIの仕事ではなく事前定義したプログラムでUIが構築できることがわかります。
+
+## HTML・CSS・JavaScriptを自由に生成する方法も試す
+
+<!--
+定義済みコンポーネント方式とは別のアプローチとして説明する。
+
+- GeneratedViewのようなコンポーネントを一つだけOpenUIへ登録する
+- LLMには、その中へ渡すHTML・CSS・JavaScriptを生成してもらう
+- 生成された内容をiframeのsrcDocで表示する
+- 定義していない見た目や、Canvasを使った表現、簡単な操作UIも作れる
+
+「OpenUIが任意のHTMLを直接描画する」というより、OpenUIを生成内容の
+受け渡しに利用し、実際の自由なUIはiframeで描画した、と整理して書く。
+-->
+
+```text
+LLM
+  → HTML・CSS・JavaScriptを含むGeneratedViewを出力
+  → OpenUIがGeneratedViewを描画
+  → GeneratedView内のiframeへsrcDocとして渡す
+```
+
+## iframeで表示するときに考えたこと
+
+<!--
+実装中に分かったことや注意点を書く。
+
+- sandbox属性で、生成されたコードを親画面から分離する
+- CSPで、通信先や読み込めるリソースを制限する
+- allow-same-originを安易に追加しない
+- 生成中に不完全なsrcDocを何度も渡すと、iframeが再読み込みされ続けることがある
+- 今回はストリーミング完了後にiframeをマウントするようにした
+- 自由度が高い一方で、CPU負荷、外部遷移、フィッシング風UIなど別のリスクも残る
+
+セキュリティについては「完全に安全」と断言せず、今回の実装範囲と
+本番利用で追加検討すべきことを分けて書く。
+-->
+
+## 2つの出力方法を比べて感じたこと
+
+<!--
+表や箇条書きを使い、用途の違いを整理する。
+
+比較する観点:
+- UIの自由度
+- デザインの一貫性
+- ストリーミング表示
+- 実装や保守のしやすさ
+- セキュリティ
+- 向いている用途
+-->
+
+| 観点 | 定義済みコンポーネント | iframeによる自由生成 |
+| --- | --- | --- |
+| UIの自由度 | <!-- 追記 --> | <!-- 追記 --> |
+| デザインの管理 | <!-- 追記 --> | <!-- 追記 --> |
+| ストリーミング | <!-- 追記 --> | <!-- 追記 --> |
+| 安全性 | <!-- 追記 --> | <!-- 追記 --> |
+| 向いている用途 | <!-- 追記 --> | <!-- 追記 --> |
+
+## OpenUIとMCP Appsの違い
+
+<!--
+必要であれば補足として書く。
+
+- OpenUIは、LLMの出力からアプリ内のUIを組み立てるための仕組み
+- MCP Appsは、MCPサーバーが提供する外部UIをホスト側で表示し、連携する仕組み
+- MCP AppsのUIをこのアプリで表示すること自体に、OpenUIは必須ではない
+- 両者を同じチャットアプリ内で使い分けることはできる
+-->
+
+## 【超簡単】重要単語まとめ
+### Generative UIって？
+- AIがどのようなUIを出力するかも考えて出力してくれるから、表現や自由さ・UXの幅が広がった。
+- 実現方法や実現ライブラリも色々あって、UIの自由さをどう制御したいかによって、アプローチも異なる
+### OpenUIって？
+- Generative UIを実現するためのライブラリの1つ
+- AIに効率的にUIを作る出力を出してもらうためのOpenUI Langという独自言語を用いている
+- やってることは用意したコンポーネントを守るようなOpenUI Langで出力してくれるようにプロンプトに含めて、出てきたものを画面表示すればいい感じにGenerative UIを実現できる
+
+## まとめ
+
+<!--
+記事全体を、自分が実際に触って感じたこととしてまとめる。
+
+- OpenUIはGenerative UIを小さく試し始めやすかった
+- クイックスタート、既存チャットUI、skillのおかげで検証を進めやすかった
+- 定義済みコンポーネントは、品質を管理しながらAIにUIを選ばせたい場合に便利
+- iframe方式ではさらに自由な表現も可能だが、安全性とのトレードオフがある
+- 次に試したいこと
+-->
+
+## 参考リンク
+
+<!-- 公開前に、参照した公式ドキュメントのURLとページ名を確認する -->
+
+- [OpenUI](https://www.openui.com/)
+- [OpenUI Quickstart](https://www.openui.com/docs/openui-lang/quickstart)
+- [State of Generative UI Report](https://www.openui.com/blog/state-of-generative-ui-report)
+- [MCP Apps Overview](https://modelcontextprotocol.io/extensions/apps/overview)
+- [AIエージェントがUIを生成する「Generative UI」を広く浅く理解したい](https://speakerdeck.com/kmiya84377/aiezientogauiwosheng-cheng-suru-generative-ui-woguang-kuqian-kuli-jie-sitai)
