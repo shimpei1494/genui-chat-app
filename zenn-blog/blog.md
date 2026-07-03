@@ -1,5 +1,5 @@
 ---
-title: "OpenUIを使ってGenerative UIを試してみた"
+title: "Generative UIとそれを実現するOpenUIのイメージを掴む！"
 emoji: "🧩"
 type: "tech"
 topics: ["openui", "generativeui", "nextjs", "react", "ai"]
