@@ -78,7 +78,7 @@ OpenUIの公式サイトには、どんなUIを実現できるのか試せるチ
 プロンプトを基にLLMがOpenUI Lang形式でテキストを出力し、パーサーがテキストを解釈し、RendererでReactコンポーネントに対応付けて画面に描画します。
 途中の処理をすべて理解していなくても、コンポーネントを揃えればそれらしいUIを動かすことはできますし、それぞれのパーツをコードでカスタマイズすることも可能です。
 
-```mermaid
+```mermaid:OpenUIの処理フロー
 flowchart LR
     A[コンポーネント定義] -->|library.prompt| B[システムプロンプト生成]
     B --> C[LLM]
@@ -91,7 +91,7 @@ flowchart LR
 https://www.openui.com/docs/mcp#install-via-the-skills-cli-recommended
 開発を補助するAgent Skillが用意されているほか、OpenUIのドキュメントはContext7のMCPサーバー経由でも参照できます（詳しくは上記リンクを参照してください）。
 Agent Skillは以下のコマンドで導入できます。自分はこのSkillだけを入れて開発してみましたが、便利でした。
-```
+```bash:ターミナル
 npx skills add thesysdev/openui --skill openui
 ```
 
@@ -124,7 +124,7 @@ http://localhost:3000 にアクセスして、質問を投げると下の動画�
 
 実際に含まれているコンポーネントは以下のコマンドで確認できます。
 
-```bash
+```bash:ターミナル
 node --input-type=module <<'EOF'
 import { openuiLibrary } from '@openuidev/react-ui/genui-lib';
 console.log(Object.keys(openuiLibrary.components).join('\n'));
@@ -148,7 +148,7 @@ EOF
 
 LLMには `openuiLibrary.prompt()` で生成したシステムプロンプトが渡されており、各コンポーネントの引数・型・説明が含まれています。内容は以下のコマンドで確認できます。
 
-```bash
+```bash:ターミナル
 npx @openuidev/cli@latest generate ./src/library.ts \
   --out system-prompt.txt
 ```
@@ -176,7 +176,7 @@ npx @openuidev/cli@latest generate ./src/library.ts \
 
 コンポーネントは `defineComponent` を使って定義します。たとえば `InfoCard` の定義は、要点だけ抜き出すと以下のようになっています。
 
-```tsx
+```tsx:src/openui/custom-library.tsx
 const InfoCard = defineComponent({
   name: "InfoCard",
   description:
@@ -208,7 +208,7 @@ const InfoCard = defineComponent({
 
 さらに、子コンポーネントを受け取る `ResponseLayout` も定義しました。
 
-```tsx
+```tsx:src/openui/custom-library.tsx
 const ResponseLayout = defineComponent({
   name: "ResponseLayout",
   props: z.object({
@@ -226,7 +226,7 @@ const ResponseLayout = defineComponent({
 
 `.ref` を使うことで、`ResponseLayout` の子には今回用意した3種類のコンポーネントを配置できる、と定義しています。最後にそれぞれをライブラリへ登録します。
 
-```tsx
+```tsx:src/openui/custom-library.tsx
 export const customLibrary = createLibrary({
   root: "ResponseLayout",
   components: [ResponseLayout, TextBlock, InfoCard, MetricCard],
@@ -251,7 +251,7 @@ export const customLibrary = createLibrary({
 
 今回はコンポーネントを定義するだけでなく、回答全体の方針、追加ルール、出力例も設定しました。
 
-```tsx
+```tsx:プロンプト設定の抜粋
 export const customPromptOptions = {
   preamble:
     "You are a helpful assistant that answers with a small, clear interface using the available components.",
@@ -293,7 +293,7 @@ const systemPrompt = customLibrary.prompt(customPromptOptions);
 
 もう少しだけ補足で説明すると、例えば以下のOpenUI Langを用意します。
 
-```text
+```text:src/openui/fixtures.ts
 root = ResponseLayout([intro, recommendation, progress])
 intro = TextBlock("現在の進捗と、次に取り組む内容をまとめました。")
 recommendation = InfoCard("残りのタスクを優先する", "影響の大きいタスクから順に確認します。", "次のアクション", ["優先順位", "期限重視"])
@@ -302,7 +302,7 @@ progress = MetricCard("現在の進捗", "80%", "全10件中8件が完了して�
 
 これをチャットAPIへ送るのではなく、`Renderer` に直接渡します。
 
-```tsx
+```tsx:src/app/custom/gallery/page.tsx
 <Renderer
   library={customLibrary}
   response={fixture.source}
@@ -325,7 +325,7 @@ OpenUIは宣言型を中心に扱うフレームワークですが、iframeを�
 
 今回作ったのは、`GeneratedView` というコンポーネントです。受け取るpropsは、生成されたHTML文字列、表示する高さ、タイトルの3つだけにしました。
 
-```tsx
+```tsx:src/openui/generated-view-library.tsx
 const generatedViewProps = z.object({
   html: z.string(),
   height: z.number().min(240).max(900).optional(),
@@ -343,7 +343,7 @@ export const GeneratedView = defineComponent({
 
 `GeneratedViewRenderer` では、受け取ったHTML文字列をiframeの `srcDoc` に渡して表示します。以下は、ストリーミング中の分岐などを省略した説明用のコードです。
 
-```tsx
+```tsx:src/openui/generated-view-library.tsx
 function GeneratedViewRenderer({
   props,
 }: {
@@ -366,7 +366,7 @@ function GeneratedViewRenderer({
 
 処理の流れは次のようになります。
 
-```text
+```text:処理フロー
 LLM
   → HTML・CSS・JavaScriptを含むGeneratedViewを出力
   → OpenUIがGeneratedViewを描画
@@ -375,7 +375,7 @@ LLM
 
 今回は仕組みを単純に確認したかったため、ライブラリに登録するコンポーネントも `GeneratedView` だけにしました。
 
-```tsx
+```tsx:src/openui/generated-view-library.tsx
 export const generatedViewLibrary = createLibrary({
   root: "GeneratedView",
   components: [GeneratedView],
@@ -384,7 +384,7 @@ export const generatedViewLibrary = createLibrary({
 
 プロンプトでは、回答全体を1つの `GeneratedView` として出力すること、HTML内にインラインのCSSと必要に応じてJavaScriptを含めること、外部URLや通信機能を使わないことなどを指定しています。要点だけ抜き出すと以下のようになります。
 
-```tsx
+```tsx:src/openui/generated-view-library.tsx
 const generatedViewPromptOptions = {
   additionalRules: [
     "The first and only statement must be root = GeneratedView(html, height, title).",
@@ -397,7 +397,7 @@ const generatedViewPromptOptions = {
 
 LLMからは、イメージとして次のようなOpenUI Langが返ってきます。実際の `html` にはCSSやJavaScriptも含まれるのでかなり長い1行になりますが、構造自体はシンプルです。
 
-```text
+```text:OpenUI Langの出力例
 root = GeneratedView("<style>...</style><main>...</main><script>...</script>", 460, "惑星の公転")
 ```
 
@@ -422,7 +422,7 @@ LLMが生成したJavaScriptをそのまま実行するため、通常のReact�
 
 さらにiframe内のHTMLへCSP（Content Security Policy）を追加し、外部への通信、フォーム送信、別のiframeや外部リソースの読み込みなどを制限しました。CSSとJavaScriptはインラインのみ許可しています。
 
-```text
+```text:src/openui/generated-view-library.tsx（CSP）
 default-src 'none';
 connect-src 'none';
 form-action 'none';
@@ -446,7 +446,7 @@ img-src data: blob:;
 
 ただ、OpenUIのコンポーネントとして見ると、`GeneratedView` も先ほど作った `InfoCard` や `MetricCard` と同じ1つの部品です。たとえば同じライブラリへ `GeneratedView` を登録し、`ResponseLayout` の子として `GeneratedView.ref` も許可すれば、通常の文章やカードは定義済みコンポーネントで表示し、質問に応じた図や操作UIだけをiframeで生成する、といった構成にもできます。
 
-```tsx
+```tsx:宣言型とオープンエンド型の組み合わせ例
 children: z.array(
   z.union([
     TextBlock.ref,
@@ -473,7 +473,7 @@ children: z.array(
 
 見た目や出力内容はかなり異なりますが、実はすべて同じ `/api/chat` を使っています。
 
-```tsx
+```tsx:src/app/api/chat/route.ts
 const { messages, systemPrompt } = await req.json();
 
 const response = await client.chat.completions.create({
